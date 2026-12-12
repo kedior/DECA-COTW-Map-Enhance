@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         DECA COTW 地图 · 种群分数筛选
 // @namespace    cotw-kedior
-// @version      2.0.2
-// @description  按物种、分数、体重、性别筛选动物兽群，支持个体分数、已选个体列表、筛选条件预设与手动刷新存档
+// @version      3.0.0
+// @description  通过自定义 JS 筛选函数选择动物个体，支持已选个体列表、代码预设与手动刷新存档
 // @match        https://mathartbang.com/deca/hp/map.html*
 // @grant        none
 // @run-at       document-idle
@@ -108,11 +108,6 @@
     }
     return "";
   }
-
-  const parseScore = (cb) => {
-    const m = rowText(cb).match(/Max Score:\s*([\d.]+)/i);
-    return m ? parseFloat(m[1]) : NaN;
-  };
 
   const populationName = (cb) => {
     const text = rowText(cb);
@@ -372,7 +367,8 @@
         }
         #cotw-panel-columns { display: flex; position: relative; min-height: 0; }
         #cotw-filter-body {
-            position: relative; width: 280px; box-sizing: border-box; padding: 0 12px 12px;
+            position: relative; width: 280px; min-width: 280px;
+            box-sizing: border-box; padding: 0 12px 12px;
             margin-left: 236px; overflow-y: auto;
         }
         #cotw-filter-panel.collapsed #cotw-panel-columns { display: none; }
@@ -384,13 +380,6 @@
             border-right: 1px solid rgba(255, 255, 255, 0.14);
         }
         .cotw-selected-toolbar { display: flex; align-items: center; gap: 6px; }
-        #cotw-selected-panel button {
-            width: auto; margin-top: 0; padding: 4px 8px; border: 0; border-radius: 4px;
-            background: #555f66; color: #fff; font-size: 12px; cursor: pointer;
-        }
-        #cotw-selected-panel button:hover { filter: brightness(1.12); }
-        #cotw-selected-panel button:disabled { opacity: 0.45; cursor: default; filter: none; }
-        #cotw-selected-panel button.cotw-sort-active { background: #2f8f3e; }
         .cotw-selected-sort { display: flex; gap: 4px; margin-left: auto; }
         #cotw-selected-list { margin-top: 6px; flex: 1; min-height: 0; overflow-y: auto; }
         .cotw-sel-row {
@@ -398,7 +387,10 @@
             align-items: center; gap: 6px; padding: 2px 0; font-size: 12px; cursor: pointer;
         }
         .cotw-sel-row input { width: auto; margin: 0; }
-        .cotw-sel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cotw-sel-name {
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+            overflow: hidden; overflow-wrap: break-word;
+        }
         .cotw-sel-name.cotw-male { color: #4a90e2; }
         .cotw-sel-name.cotw-female { color: #e26a9a; }
         .cotw-sel-score, .cotw-sel-weight {
@@ -413,28 +405,50 @@
             border: 1px solid #555; border-radius: 4px; background: #fff; color: #222;
             font-size: 13px;
         }
-        #cotw-filter-body button {
-            width: 100%; margin-top: 8px; padding: 7px 0; border: 0; border-radius: 4px;
-            background: #2f8f3e; color: #fff; font-size: 13px; cursor: pointer;
+        #cotw-filter-body textarea {
+            width: 100%; box-sizing: border-box; padding: 6px 8px;
+            border: 1px solid #555; border-radius: 4px;
+            background: #101417; color: #d6e2ec;
+            font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+            resize: both; min-width: 256px; min-height: 212px;
         }
-        #cotw-filter-body button:hover { filter: brightness(1.12); }
-        #cotw-filter-body button:disabled { opacity: 0.5; cursor: default; }
-        #cotw-filter-body button.cotw-secondary { background: #555f66; }
-        #cotw-selected-save-actions:not([hidden]) { display: flex; gap: 8px; }
-        #cotw-selected-save-actions button { flex: 1; width: auto; min-width: 0; }
-        .cotw-range { display: flex; gap: 8px; }
-        .cotw-range > div { flex: 1; }
-        .cotw-genders { display: flex; gap: 18px; }
-        #cotw-filter-body .cotw-genders label {
-            display: inline-flex; align-items: center; gap: 4px;
-            margin: 0; font-size: 12px; color: #eee;
+        #cotw-filter-body textarea:disabled { opacity: 0.5; }
+        /* 统一按钮：Btn 组件输出，颜色由 primary/secondary 定，尺寸由 block/small/inline 定 */
+        #cotw-filter-panel .cotw-btn {
+            border: 0; border-radius: 4px; color: #fff; font-size: 13px; cursor: pointer;
         }
-        #cotw-filter-body .cotw-genders input { width: auto; }
-        #cotw-filter-body .cotw-preset-row { display: flex; gap: 8px; }
+        #cotw-filter-panel .cotw-btn:hover { filter: brightness(1.12); }
+        #cotw-filter-panel .cotw-btn:disabled { opacity: 0.5; cursor: default; filter: none; }
+        .cotw-btn-primary { background: #2f8f3e; }
+        .cotw-btn-secondary { background: #555f66; }
+        .cotw-btn-inline { width: auto; margin-top: 0; padding: 7px 10px; font-size: 12px; }
+        .cotw-btn-small { width: auto; margin-top: 0; padding: 4px 8px; font-size: 12px; }
+        .cotw-btn-block { width: 100%; margin-top: 12px; padding: 7px 0; }
+        #cotw-selected-save-actions:not([hidden]) { display: flex; gap: 8px; margin-top: 12px; }
+        #cotw-selected-save-actions .cotw-btn { flex: 1; min-width: 0; padding: 7px 0; }
+        #cotw-filter-body .cotw-preset-row { display: flex; gap: 8px; margin-top: 6px; }
         #cotw-filter-body .cotw-preset-row select { flex: 1; min-width: 0; width: auto; }
-        #cotw-filter-body .cotw-preset-row button {
-            width: auto; flex: none; margin-top: 0; padding: 7px 10px; font-size: 12px;
+        #cotw-filter-body .cotw-preset-row .cotw-btn { flex: none; }
+        .cotw-section-head {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-top: 10px; margin-bottom: 6px;
         }
+        .cotw-section-head > span { font-size: 12px; color: #bbb; }
+        .cotw-species-list {
+            max-height: 132px; overflow-y: auto; margin-top: 4px;
+            border: 1px solid #3a434a; border-radius: 6px;
+        }
+        .cotw-species-row {
+            display: flex; justify-content: space-between; gap: 8px; width: 100%;
+            box-sizing: border-box; padding: 5px 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            color: #eee; font-size: 12px;
+            user-select: text; cursor: text;
+        }
+        .cotw-species-row:last-child { border-bottom: 0; }
+        .cotw-species-name { overflow-wrap: anywhere; }
+        .cotw-species-count { flex: none; color: #9aa7b1; }
+        .cotw-species-empty { padding: 6px 8px; color: #888; font-size: 12px; }
         .cotw-preset-dialog {
             position: absolute; inset: 0; z-index: 10; box-sizing: border-box;
             display: flex; align-items: center; justify-content: center; padding: 12px;
@@ -446,20 +460,10 @@
             background: #1b2026;
         }
         .cotw-dialog-title { margin-bottom: 6px; font-weight: 600; }
-        .cotw-dialog-card input {
-            width: 100%; box-sizing: border-box; padding: 5px 6px;
-            border: 1px solid #555; border-radius: 4px; background: #fff; color: #222;
-            font-size: 13px;
-        }
         .cotw-dialog-error { min-height: 1.2em; margin-top: 4px; font-size: 12px; color: #ff8f8f; }
         .cotw-dialog-actions { display: flex; gap: 8px; margin-top: 2px; }
-        .cotw-dialog-actions button {
-            flex: 1; width: auto; margin-top: 0; padding: 7px 0; border: 0; border-radius: 4px;
-            background: #2f8f3e; color: #fff; font-size: 13px; cursor: pointer;
-        }
-        .cotw-dialog-actions button.cotw-secondary { background: #555f66; }
-        .cotw-dialog-actions button:hover { filter: brightness(1.12); }
-        #cotw-status { margin-top: 8px; font-size: 12px; color: #ffcf7a; word-break: break-all; }
+        .cotw-dialog-actions .cotw-btn { flex: 1; margin-top: 0; padding: 7px 0; }
+        #cotw-status { margin-top: 8px; font-size: 12px; color: #9fd3a4; word-break: break-all; }
         #cotw-status:empty { display: none; }
         #cotw-area-info { margin-top: 10px; padding-top: 8px; border-top: 1px solid #566; }
         #cotw-area-results { max-height: 220px; overflow-y: auto; margin-top: 4px; user-select: text; }
@@ -502,101 +506,151 @@
 
   let drag = null;
 
-  // —— 筛选条件 ——
+  // —— 筛选代码 ——
+  // 代码框里定义 function filter(individuals, context)，逐兽群调用；
+  // 返回的个体按 index 认领后加入已选列表。
 
-  // 留空边界解析为 null，否则按数值处理。
-  const readBound = (value) => {
-    const normalized = String(value ?? "")
-      .trim()
-      .replace(",", ".");
-    if (!normalized) return null;
-    if (
-      !/^[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:e[+-]?\d+)?$/i.test(normalized)
-    )
-      return NaN;
-    const number = Number(normalized);
-    return Number.isFinite(number) ? number : NaN;
-  };
+  // 代码框初始内容：类型与结构定义都写在注释里，照着改条件即可。
+  const DEFAULT_FILTER_CODE = `/**
+ * 筛选函数：每群调用一次，返回的个体将被加入已选列表。
+ *
+ * @typedef {Object} Individual
+ * @property {number} index 群内序号，从 0 开始，按 score 降序排列
+ * @property {number} score 个体分数
+ * @property {number} weight 体重（kg）
+ * @property {"male"|"female"|"unknown"} gender 性别
+ *
+ * @typedef {Object} FilterContext
+ * 页面未提供的字段：字符串为空字符串，groupIndex 为 -1，不会是 null。
+ * @property {string} species 物种名（与种群树上的名称一致）
+ * @property {string} populationId 种群编号
+ * @property {string} spawnAreaId 出生区编号
+ * @property {number} groupIndex 出生区内的群号，从 0 开始
+ *
+ * @param {Individual[]} individuals 本兽群的个体列表，按 score 从高到低排列
+ * @param {FilterContext} context 本兽群上下文
+ * @returns {Individual[]} 要选中的个体子集（可为空数组），按 index 认领
+ */
+function filter(individuals, context) {
+  return individuals.filter((a) =>
+    a.gender === "male" &&
+    a.score >= 400 && a.score < 480
+  );
+}`;
 
-  function invalidFilterBoundLabel() {
-    const labels = [
-      ["scoreMin", "最小分数"],
-      ["scoreMax", "最大分数"],
-      ["weightMin", "最小体重"],
-      ["weightMax", "最大体重"],
-    ];
-    for (const [key, label] of labels) {
-      const rawValue = String(state.filters[key] ?? "").trim();
-      if (rawValue && !Number.isFinite(readBound(rawValue))) return label;
-    }
-    return null;
+  // 可预期的失败：消息本身就是给用户看的，reportProblem 会优先展示。
+  function userError(message) {
+    const error = new Error(message);
+    error.userMessage = message;
+    return error;
   }
 
-  // 边界包含在范围内；两侧都留空表示该维度不限制
-  const inRange = (value, min, max) => {
-    if (min === null && max === null) return true;
-    return (
-      Number.isFinite(value) &&
-      (min === null || value >= min) &&
-      (max === null || value <= max)
-    );
-  };
+  // 把代码框文本编译成函数；代码里必须定义名为 filter 的函数。
+  function compileFilter(code) {
+    let factory;
+    try {
+      factory = new Function(`${code}\n;return filter;`);
+    } catch (error) {
+      throw userError(`筛选代码语法错误：${error.message}`);
+    }
+    let fn;
+    try {
+      fn = factory();
+    } catch (error) {
+      throw userError(`筛选代码运行出错：${error.message}`);
+    }
+    if (typeof fn !== "function") {
+      throw userError("筛选代码里没有可用的 filter 函数");
+    }
+    return fn;
+  }
 
-  // 把面板上的三组条件收敛成一个过滤器。
-  // 体重和性别只存在于个体数据里，地图行文本只有 Max Score，
-  // 所以缺个体数据的兽群在这些条件生效时不能回退猜测。
-  function makeFilter() {
-    const {
-      scoreMin: rawScoreMin,
-      scoreMax: rawScoreMax,
-      weightMin: rawWeightMin,
-      weightMax: rawWeightMax,
-      male,
-      female,
-    } = state.filters;
-    const scoreMin = readBound(rawScoreMin);
-    const scoreMax = readBound(rawScoreMax);
-    const weightMin = readBound(rawWeightMin);
-    const weightMax = readBound(rawWeightMax);
-    const genders = new Set();
-    if (male) genders.add(MALE);
-    if (female) genders.add(FEMALE);
-    // 两个都勾或都不勾都表示不限性别
-    const onlyGenders = genders.size === 1 ? genders : null;
-    const hasWeightRange = weightMin !== null || weightMax !== null;
+  const API_GENDER = { [MALE]: "male", [FEMALE]: "female" };
 
+  // 内部个体转成传给筛选函数的副本，改副本不会污染内部缓存。
+  function toApiIndividuals(individuals) {
+    return individuals.map((individual, index) => ({
+      index,
+      score: individual.score,
+      weight: individual.weight,
+      gender: API_GENDER[individual.gender] ?? "unknown",
+    }));
+  }
+
+  function toApiContext(group) {
+    const rawIndex = Number(group.cb.dataset.groupIndex);
     return {
-      needsIndividuals: hasWeightRange || onlyGenders !== null,
-      test: (individual) =>
-        inRange(individual.score, scoreMin, scoreMax) &&
-        inRange(individual.weight, weightMin, weightMax) &&
-        (onlyGenders === null || onlyGenders.has(individual.gender)),
-      testFallback: (maxScore) =>
-        !hasWeightRange && inRange(maxScore, scoreMin, scoreMax),
+      species: group.name ?? "",
+      populationId: group.cb.dataset.populationId ?? "",
+      spawnAreaId: group.cb.dataset.spawnAreaId ?? "",
+      groupIndex: Number.isInteger(rawIndex) ? rawIndex : -1,
     };
   }
 
-  // —— 筛选条件预设 ——
-  // 只存四个数值框和性别，物种不进预设；套用预设只替换数值，不触发勾选。
+  // 校验返回值：必须返回数组；元素按 index 认领并去重，无效项计数忽略。
+  function pickReturnedIndividuals(group, result) {
+    if (!Array.isArray(result)) {
+      throw userError(
+        `filter 必须返回数组（物种：${group.name ?? "未知"}）`,
+      );
+    }
+    const seen = new Set();
+    const picked = [];
+    let invalid = 0;
+    for (const item of result) {
+      const index =
+        item && typeof item === "object" ? item.index : undefined;
+      if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= group.individuals.length ||
+        seen.has(index)
+      ) {
+        invalid += 1;
+        continue;
+      }
+      seen.add(index);
+      picked.push(group.individuals[index]);
+    }
+    return { picked, invalid };
+  }
+
+  // 代码框拉伸时右栏跟随变宽，尺寸跨重绘保持。
+  // 代码框最小 256×212，加上右栏左右内边距 24，最小栏宽为 280。
+  let filterBodyWidth = 280;
+  let filterCodeHeight = 0;
+  let observedCodeBox = null;
+  const codeBoxObserver = new ResizeObserver((entries) => {
+    const box = entries[0].target;
+    const body = box.closest("#cotw-filter-body");
+    if (!body || !box.offsetWidth || !box.offsetHeight) return;
+    const nextWidth = Math.max(280, Math.round(box.offsetWidth) + 24);
+    if (nextWidth !== filterBodyWidth) {
+      filterBodyWidth = nextWidth;
+      body.style.width = `${nextWidth}px`;
+    }
+    filterCodeHeight = Math.max(212, Math.round(box.offsetHeight));
+  });
+
+  function observeCodeBox(box) {
+    if (!box || box === observedCodeBox) return;
+    codeBoxObserver.disconnect();
+    observedCodeBox = box;
+    codeBoxObserver.observe(box);
+  }
+
+  // —— 筛选预设 ——
+  // 只存名称和代码；旧格式预设没有 code 字段，加载时自然丢弃。
+  // 套用预设只替换代码框内容，不触发勾选。
 
   const PRESET_STORAGE_KEY = "cotw-filter-presets";
-
-  const finiteOrNull = (value) =>
-    typeof value === "number" && Number.isFinite(value) ? value : null;
 
   function normalizePreset(raw) {
     if (!raw || typeof raw !== "object") return null;
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
-    if (!name) return null;
-    return {
-      name,
-      scoreMin: finiteOrNull(raw.scoreMin),
-      scoreMax: finiteOrNull(raw.scoreMax),
-      weightMin: finiteOrNull(raw.weightMin),
-      weightMax: finiteOrNull(raw.weightMax),
-      male: raw.male !== false,
-      female: raw.female !== false,
-    };
+    const code = typeof raw.code === "string" ? raw.code : "";
+    if (!name || !code.trim()) return null;
+    return { name, code };
   }
 
   function loadPresets() {
@@ -620,33 +674,12 @@
     }
   }
 
-  // 当前面板上的四项条件，不含物种
-  function currentConditions() {
-    return {
-      scoreMin: finiteOrNull(readBound(state.filters.scoreMin)),
-      scoreMax: finiteOrNull(readBound(state.filters.scoreMax)),
-      weightMin: finiteOrNull(readBound(state.filters.weightMin)),
-      weightMax: finiteOrNull(readBound(state.filters.weightMax)),
-      male: state.filters.male,
-      female: state.filters.female,
-    };
-  }
-
-  function presetToFilters(preset) {
-    return {
-      scoreMin: preset.scoreMin === null ? "" : String(preset.scoreMin),
-      scoreMax: preset.scoreMax === null ? "" : String(preset.scoreMax),
-      weightMin: preset.weightMin === null ? "" : String(preset.weightMin),
-      weightMax: preset.weightMax === null ? "" : String(preset.weightMax),
-      male: preset.male,
-      female: preset.female,
-    };
-  }
-
-  // 只替换筛选状态，不触碰勾选列表；视图由 Store 自动更新。
+  // 只替换代码框内容，不触碰已选列表；视图由 Store 自动更新。
   function applyPreset(preset) {
-    state.filters = presetToFilters(preset);
-    updatePreview();
+    store.batch((nextState) => {
+      nextState.filterCode = preset.code;
+      nextState.presetSelection = preset.name;
+    });
   }
 
   function refreshPresetOptions(selectName = null) {
@@ -679,22 +712,24 @@
 
   function confirmPresetSave() {
     const name = state.presetName.trim();
-    const invalidBound = invalidFilterBoundLabel();
-    if (invalidBound) {
-      state.presetError = `${invalidBound}必须是有效数字`;
-      return;
-    }
     if (!name) {
-      state.presetError = "请输入条件名称";
+      state.presetError = "请输入预设名称";
       return;
     }
     if (state.presets.some((preset) => preset.name === name)) {
-      state.presetError = "已存在同名条件，请换一个名字";
+      state.presetError = "已存在同名预设，请换一个名字";
+      return;
+    }
+    if (!state.filterCode.trim()) {
+      state.presetError = "筛选代码不能为空";
       return;
     }
 
     store.batch((nextState) => {
-      nextState.presets = [...state.presets, { name, ...currentConditions() }];
+      nextState.presets = [
+        ...state.presets,
+        { name, code: state.filterCode },
+      ];
       nextState.presetSelection = name;
       nextState.presetDialogOpen = false;
       nextState.presetError = "";
@@ -716,6 +751,7 @@
   let areaEmptyText = "";
 
   function formatAreaTime(hours) {
+    if (!Number.isFinite(hours)) return "--:--";
     const minutes = Math.trunc(hours * 60);
     const normalized = ((minutes % 1440) + 1440) % 1440;
     return `${String(Math.trunc(normalized / 60)).padStart(2, "0")}:${String(normalized % 60).padStart(2, "0")}`;
@@ -744,7 +780,7 @@
       ];
     }
     if (Array.isArray(info.need_schedule)) {
-      return info.need_schedule.map((schedule) => {
+      return info.need_schedule.filter(Array.isArray).map((schedule) => {
         const [start, end, , type] = schedule;
         return `${areaTypeName(type)} [${formatAreaTime(start)}, ${formatAreaTime(end)})`;
       });
@@ -973,7 +1009,7 @@
       selectedRows.push({
         cb: group.cb,
         index,
-        name: group.name,
+        name: group.name ?? "未知物种",
         gender: individual.gender,
         score: individual.score,
         weight: individual.weight,
@@ -1005,11 +1041,6 @@
       if (av !== bv) return state.sortDescending ? bv - av : av - bv;
     }
     return a.name.localeCompare(b.name);
-  }
-
-  // 顶部进度也属于视图状态，赋值后由 AppView 统一重绘。
-  function updateHeaderInfo(progress = "") {
-    state.progress = progress;
   }
 
   // 将带树节点引用的运行时列表投影到视图状态，由 SelectedIndividualsView 渲染。
@@ -1126,21 +1157,22 @@
     return true;
   }
 
-  // —— 物种下拉框 ——
-
-  function refreshSpecies() {
-    const names = [
-      ...new Set(groupCache.map((group) => group.name).filter(Boolean)),
-    ].sort((a, b) => a.localeCompare(b));
-    const selectedSpecies = names.includes(state.selectedSpecies)
-      ? state.selectedSpecies
-      : (names[0] ?? "");
-
-    store.batch((nextState) => {
-      nextState.speciesOptions = names;
-      nextState.selectedSpecies = selectedSpecies;
-    });
-    updatePreview();
+  // 按现有兽群缓存统计可用物种：名称与 context.species 完全一致。
+  function refreshSpeciesList() {
+    const byName = new Map();
+    for (const group of groupCache) {
+      if (!group.name) continue;
+      let entry = byName.get(group.name);
+      if (!entry) {
+        entry = { name: group.name, groups: 0, individuals: 0 };
+        byName.set(group.name, entry);
+      }
+      entry.groups += 1;
+      entry.individuals += group.individuals?.length ?? 0;
+    }
+    state.speciesList = [...byName.values()].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
   }
 
   // —— 提示 ——
@@ -1153,37 +1185,9 @@
     logError(logMessage, error);
   }
 
-  // 缺个体数据又启用了体重/性别条件的兽群无法判断，不会被勾选
-  function unjudgedCount(groups) {
-    if (!makeFilter().needsIndividuals) return 0;
-    return groups.filter((group) => !group.individuals?.length).length;
-  }
-
-  function updatePreview() {
-    const species = state.selectedSpecies;
-    if (!species) {
-      state.statusText = "";
-      return;
-    }
-    const unjudged = unjudgedCount(
-      groupCache.filter((group) => group.name === species),
-    );
-    state.statusText = unjudged
-      ? `有 ${unjudged} 群缺少个体数据，无法判断是否命中，不会勾选`
-      : "";
-  }
-
   // —— 主操作 ——
 
   const PROGRESS_EVERY = 16; // 每处理多少群刷新一次顶部进度
-
-  // 命中判定：有个体数据就逐只判断；否则只有分数条件能靠行文本的最高分回退
-  function groupMatchesFilter(group, filter) {
-    if (group.individuals?.length) return group.individuals.some(filter.test);
-    return (
-      !filter.needsIndividuals && filter.testFallback(parseScore(group.cb))
-    );
-  }
 
   // 展开该物种分支，方便查看勾选结果
   function expandSpeciesBranch(species) {
@@ -1201,55 +1205,77 @@
 
   async function applyFilter() {
     if (state.busy) return;
-    const invalidBound = invalidFilterBoundLabel();
-    if (invalidBound) {
-      state.statusText = `${invalidBound}必须是有效数字`;
+    let runFilter;
+    try {
+      runFilter = compileFilter(state.filterCode);
+    } catch (error) {
+      reportProblem("筛选代码无法运行", error, "编译筛选代码失败");
       return;
     }
-    updatePreview();
     const sourceCache = groupCache;
-    const species = state.selectedSpecies;
-    const groups = sourceCache.filter((group) => group.name === species);
-    if (!groups.length) {
+    if (!sourceCache.length) {
       state.statusText = "无可用数据";
       return;
     }
 
-    const filter = makeFilter();
     state.busy = true;
+    const matched = []; // [{ group, picked: Set<内部个体> }]
+    const matchedSpecies = new Set();
+    let skipped = 0;
+    let invalidReturned = 0;
 
     try {
-      const completed = await runBatches(groups, (group, index) => {
+      const completed = await runBatches(sourceCache, (group, index) => {
         if (groupCache !== sourceCache || !group.cb.isConnected) return false;
-        // 只追加：不取消已有勾选，也不覆盖列表里手动取消过的行
-        if (groupMatchesFilter(group, filter)) {
-          if (!group.cb.checked) setCheckedQuiet(group.cb, true);
-          appendGroupIndividuals(group, filter.test);
+        if (!group.individuals?.length) {
+          skipped += 1;
+        } else {
+          let result;
+          try {
+            result = runFilter(
+              toApiIndividuals(group.individuals),
+              toApiContext(group),
+            );
+          } catch (error) {
+            throw userError(
+              `filter 运行出错（物种：${group.name ?? "未知"}）：${error.message}`,
+            );
+          }
+          const { picked, invalid } = pickReturnedIndividuals(group, result);
+          invalidReturned += invalid;
+          if (picked.length) {
+            matched.push({ group, picked: new Set(picked) });
+            if (group.name) matchedSpecies.add(group.name);
+          }
         }
         if (index % PROGRESS_EVERY === 0)
-          updateHeaderInfo(`筛选中 ${index}/${groups.length}`);
+          state.progress = `筛选中 ${index}/${sourceCache.length}`;
       });
       if (!completed) {
         state.statusText = "种群列表已更新，请重新筛选";
         return;
       }
 
-      expandSpeciesBranch(species);
+      // 全部兽群跑完才写入，中途出错时已选列表保持原样。
+      // 只追加：不取消已有勾选，也不覆盖列表里手动取消过的行。
+      let added = 0;
+      for (const { group, picked } of matched) {
+        if (!group.cb.checked) setCheckedQuiet(group.cb, true);
+        added += appendGroupIndividuals(group, (individual) =>
+          picked.has(individual),
+        );
+      }
+      matchedSpecies.forEach((species) => expandSpeciesBranch(species));
+
+      const notes = [`筛选完成，新增 ${added} 只个体`];
+      if (skipped) notes.push(`跳过 ${skipped} 群无个体数据`);
+      if (invalidReturned) notes.push(`忽略 ${invalidReturned} 个无效返回项`);
+      state.statusText = notes.join(" · ");
     } catch (error) {
       reportProblem("筛选失败", error, "应用筛选失败");
     } finally {
-      store.batch((nextState) => {
-        nextState.busy = false;
-        nextState.selectedRows = selectedRows.map((row) => ({
-          groupKey: groupKeyOf(row.cb),
-          name: row.name,
-          gender: row.gender,
-          score: row.score,
-          weight: row.weight,
-          checked: row.checked,
-        }));
-        nextState.progress = "";
-      });
+      state.busy = false;
+      renderSelectedList();
     }
   }
 
@@ -1373,42 +1399,35 @@
     );
   }
 
-  // 可预期的失败（格式不符、组件未就绪…）：消息本身就是给用户看的
-  function saveFailure(message) {
-    const error = new Error(message);
-    error.userMessage = message;
-    return error;
-  }
-
   function parseAndApplySave(saveName, bytes) {
     if (!SAVE_FILE_PATTERN.test(saveName)) {
-      throw saveFailure("请选择 animal_population_数字 格式的单个存档文件");
+      throw userError("请选择 animal_population_数字 格式的单个存档文件");
     }
     if (!pageReserveId(saveName)) {
-      throw saveFailure("DECA 地图不识别这个存档文件");
+      throw userError("DECA 地图不识别这个存档文件");
     }
 
     let raw = bytes;
     if (startsWithBytes(raw, SAVE_MAGIC)) {
       const inflater = typeof pako !== "undefined" ? pako : window.pako;
-      if (!inflater?.inflate) throw saveFailure("DECA 解压组件尚未就绪");
+      if (!inflater?.inflate) throw userError("DECA 解压组件尚未就绪");
       raw = inflater.inflate(raw.slice(SAVE_ZLIB_OFFSET), { windowBits: -15 });
     }
     if (startsWithBytes(raw, ADF_SIGNATURE))
       raw = raw.slice(ADF_ENVELOPE.length);
     if (!startsWithBytes(raw, ADF_MAGIC))
-      throw saveFailure("存档格式不符合 DECA 解析器预期");
+      throw userError("存档格式不符合 DECA 解析器预期");
 
     const parseAdf =
       typeof adfProcess !== "undefined" ? adfProcess : window.adfProcess;
     if (typeof parseAdf !== "function")
-      throw saveFailure("DECA ADF 解析器尚未就绪");
+      throw userError("DECA ADF 解析器尚未就绪");
     const reserveData = parseAdf(raw);
-    if (!reserveData) throw saveFailure("ADF 存档解析失败");
+    if (!reserveData) throw userError("ADF 存档解析失败");
 
     const processSave = window.processSaveReserve;
     if (typeof processSave !== "function")
-      throw saveFailure("DECA 存档处理函数尚未就绪");
+      throw userError("DECA 存档处理函数尚未就绪");
     processSave.call(window, saveName, reserveData);
   }
 
@@ -1418,10 +1437,10 @@
 
   function validateSaveHandle(handle) {
     if (!SAVE_FILE_PATTERN.test(handle.name)) {
-      throw saveFailure("请选择 animal_population_* 文件");
+      throw userError("请选择 animal_population_* 文件");
     }
     if (!pageReserveId(handle.name)) {
-      throw saveFailure("存档文件不匹配");
+      throw userError("存档文件不匹配");
     }
   }
 
@@ -1513,10 +1532,19 @@
     "refresh-save": () => void refreshSelectedSave(),
     "apply-filter": () => void applyFilter(),
     "clear-all": clearAll,
+    "toggle-species": () => {
+      state.speciesCollapsed = !state.speciesCollapsed;
+    },
     "save-preset": openPresetDialog,
     "delete-preset": deleteSelectedPreset,
     "cancel-preset": closePresetDialog,
     "confirm-preset": confirmPresetSave,
+    "reset-template": () => {
+      store.batch((nextState) => {
+        nextState.filterCode = DEFAULT_FILTER_CODE;
+        nextState.presetSelection = "";
+      });
+    },
     "select-all": () => setAllRowsChecked(true),
     "select-none": () => setAllRowsChecked(false),
     "sort-score": () => setSortKey("score"),
@@ -1531,17 +1559,14 @@
 
   function handlePanelInput(event) {
     const input = event.target;
-    if (input.matches?.("[data-filter]")) {
-      const key = input.dataset.filter;
-      const hadPresetSelection = Boolean(state.presetSelection);
+    // 代码静默同步：输入时不重绘，避免打断光标与输入法。
+    if (input.matches?.("[data-filter-code]")) {
       store.silent((nextState) => {
-        nextState.filters = { ...state.filters, [key]: input.value };
+        nextState.filterCode = input.value;
         nextState.presetSelection = "";
       });
-      if (hadPresetSelection) {
-        const presetSelect = panel.querySelector("#cotw-preset");
-        if (presetSelect) presetSelect.value = "";
-      }
+      const presetSelect = panel.querySelector("#cotw-preset");
+      if (presetSelect) presetSelect.value = "";
     } else if (input.matches?.("[data-preset-name]")) {
       store.silent((nextState) => {
         nextState.presetName = input.value;
@@ -1551,31 +1576,10 @@
 
   function handlePanelChange(event) {
     const control = event.target;
-    if (control.matches?.("[data-species-select]")) {
-      store.batch((nextState) => {
-        nextState.selectedSpecies = control.value;
-        updatePreview();
-      });
-      return;
-    }
-
     if (control.matches?.("[data-preset-select]")) {
       const preset = state.presets.find((item) => item.name === control.value);
-      store.batch((nextState) => {
-        nextState.presetSelection = control.value;
-        if (preset) applyPreset(preset);
-        else updatePreview();
-      });
-      return;
-    }
-
-    if (control.matches?.("[data-gender]")) {
-      const gender = control.dataset.gender;
-      store.batch((nextState) => {
-        nextState.filters = { ...state.filters, [gender]: control.checked };
-        nextState.presetSelection = "";
-        updatePreview();
-      });
+      if (preset) applyPreset(preset);
+      else state.presetSelection = "";
       return;
     }
 
@@ -1698,8 +1702,7 @@
 
       const hadRows = selectedRows.length > 0;
       if (!(await rebuildIndex(inputs))) return;
-      refreshSpecies();
-      updatePreview();
+      refreshSpeciesList();
       renderSelectedArea();
       // 树重建（刷新存档 / 切换保护区）后个体数据已变，列表作废
       if (hadRows) clearSelectedRows();
@@ -1749,6 +1752,37 @@
     });
   }
 
+  // 统一按钮：variant 定颜色，block 定整行占位，否则为 small/inline 尺寸。
+  function Btn({
+    id,
+    action,
+    label,
+    variant = "secondary",
+    size = "inline",
+    block = false,
+    disabled = false,
+  }) {
+    const classes = [
+      "cotw-btn",
+      variant === "primary" ? "cotw-btn-primary" : "cotw-btn-secondary",
+      block
+        ? "cotw-btn-block"
+        : size === "small"
+          ? "cotw-btn-small"
+          : "cotw-btn-inline",
+    ].join(" ");
+    return `<button type="button"${id ? ` id="${id}"` : ""} class="${classes}"${action ? ` data-action="${action}"` : ""}${disabled ? " disabled" : ""}>${label}</button>`;
+  }
+
+  // 带右侧小按钮的分区标题行（可用物种、筛选代码共用）。
+  function SectionHead({ title, buttonLabel, action, disabled = false }) {
+    return `<div class="cotw-section-head"><span>${title}</span>${
+      buttonLabel
+        ? Btn({ action, label: buttonLabel, size: "small", disabled })
+        : ""
+    }</div>`;
+  }
+
   function HeaderView(currentState) {
     const information = currentState.progress
       ? currentState.progress
@@ -1795,16 +1829,15 @@
       .join("");
     const hasUnchecked = currentState.selectedRows.some((row) => !row.checked);
     const hasChecked = currentState.selectedRows.some((row) => row.checked);
-    const disabled = currentState.busy ? "disabled" : "";
 
     return `
       <div id="cotw-selected-panel">
         <div class="cotw-selected-toolbar">
-          <button id="cotw-select-all" data-action="select-all" ${disabled} ${!hasUnchecked ? "disabled" : ""}>全选</button>
-          <button id="cotw-select-none" data-action="select-none" ${disabled} ${!hasChecked ? "disabled" : ""}>全不选</button>
+          ${Btn({ id: "cotw-select-all", action: "select-all", label: "全选", size: "small", disabled: currentState.busy || !hasUnchecked })}
+          ${Btn({ id: "cotw-select-none", action: "select-none", label: "全不选", size: "small", disabled: currentState.busy || !hasChecked })}
           <span class="cotw-selected-sort">
-            <button id="cotw-sort-score" data-action="sort-score" class="${currentState.sortKey === "score" ? "cotw-sort-active" : ""}" ${disabled}>分数${currentState.sortKey === "score" && !currentState.sortDescending ? "↑" : "↓"}</button>
-            <button id="cotw-sort-weight" data-action="sort-weight" class="${currentState.sortKey === "weight" ? "cotw-sort-active" : ""}" ${disabled}>体重${currentState.sortKey === "weight" && !currentState.sortDescending ? "↑" : "↓"}</button>
+            ${Btn({ id: "cotw-sort-score", action: "sort-score", label: `分数${currentState.sortKey === "score" && !currentState.sortDescending ? "↑" : "↓"}`, variant: currentState.sortKey === "score" ? "primary" : "secondary", size: "small", disabled: currentState.busy })}
+            ${Btn({ id: "cotw-sort-weight", action: "sort-weight", label: `体重${currentState.sortKey === "weight" && !currentState.sortDescending ? "↑" : "↓"}`, variant: currentState.sortKey === "weight" ? "primary" : "secondary", size: "small", disabled: currentState.busy })}
           </span>
         </div>
         <div id="cotw-selected-list" data-scroll-key="selected-list">${rows}</div>
@@ -1815,72 +1848,56 @@
 
   function FilterControlsView(currentState) {
     const disabled = currentState.busy ? "disabled" : "";
-    const speciesOptions = currentState.speciesOptions.length
-      ? currentState.speciesOptions
-          .map(
-            (name) =>
-              `<option value="${escapeHtml(name)}" ${name === currentState.selectedSpecies ? "selected" : ""}>${escapeHtml(name)}</option>`,
-          )
-          .join("")
-      : '<option value="">暂无数据</option>';
     const presetOptions = [
-      `<option value="">${currentState.presets.length ? "选择已保存条件" : "暂无保存的条件"}</option>`,
+      `<option value="">${currentState.presets.length ? "选择已保存的代码预设" : "暂无保存的代码预设"}</option>`,
       ...currentState.presets.map(
         (preset) =>
           `<option value="${escapeHtml(preset.name)}" ${preset.name === currentState.presetSelection ? "selected" : ""}>${escapeHtml(preset.name)}</option>`,
       ),
     ].join("");
     const saveControls = currentState.saveFileName
-      ? `
-          <div id="cotw-selected-save-actions">
-            <button id="cotw-reselect-save" class="cotw-secondary" data-action="choose-save" ${disabled}>重新选择存档</button>
-            <button id="cotw-refresh-save" data-action="refresh-save" ${disabled}>刷新存档</button>
-          </div>
-        `
-      : `<button id="cotw-select-save" class="cotw-secondary" data-action="choose-save" ${disabled}>选择存档文件</button>`;
-    const dialog = `
-      <div id="cotw-preset-dialog" class="cotw-preset-dialog" ${currentState.presetDialogOpen ? "" : "hidden"}>
-        <div class="cotw-dialog-card">
-          <div class="cotw-dialog-title">保存筛选条件</div>
-          <input id="cotw-preset-name" data-preset-name data-focus-key="preset-name" type="text" maxlength="20" placeholder="条件名称" value="${escapeHtml(currentState.presetName)}">
-          <div id="cotw-preset-error" class="cotw-dialog-error">${escapeHtml(currentState.presetError)}</div>
-          <div class="cotw-dialog-actions">
-            <button id="cotw-preset-cancel" class="cotw-secondary" data-action="cancel-preset">取消</button>
-            <button id="cotw-preset-confirm" data-action="confirm-preset">保存</button>
-          </div>
-        </div>
-      </div>
-    `;
-
+      ? `<div id="cotw-selected-save-actions">${Btn({ id: "cotw-reselect-save", action: "choose-save", label: "重新选择存档", disabled: currentState.busy })}${Btn({ id: "cotw-refresh-save", action: "refresh-save", label: "刷新存档", variant: "primary", disabled: currentState.busy })}</div>`
+      : Btn({ id: "cotw-select-save", action: "choose-save", label: "选择存档文件", block: true, disabled: currentState.busy });
+    const speciesRows = (currentState.speciesList ?? [])
+      .map(
+        (entry) => `
+          <div class="cotw-species-row">
+            <span class="cotw-species-name">${escapeHtml(entry.name)}</span>
+            <span class="cotw-species-count">${entry.individuals ? `${entry.groups} 群 · ${entry.individuals} 只` : "无个体数据"}</span>
+          </div>`,
+      )
+      .join("");
+    const codeBoxStyle = filterCodeHeight
+      ? `style="height:${filterCodeHeight}px"`
+      : "";
     return `
-      <div id="cotw-filter-body" data-scroll-key="filter-body">
+      <div id="cotw-filter-body" style="width:${filterBodyWidth}px" data-scroll-key="filter-body">
         ${saveControls}
-        <label>物种</label>
-        <select id="cotw-species" data-species-select data-focus-key="species" ${disabled}>${speciesOptions}</select>
-        <label>筛选条件</label>
+        ${SectionHead({ title: "可用物种", buttonLabel: currentState.speciesCollapsed ? "展开" : "收起", action: "toggle-species", disabled: currentState.busy })}
+        ${currentState.speciesCollapsed ? "" : `<div class="cotw-species-list">${speciesRows || `<div class="cotw-species-empty">暂无数据</div>`}</div>`}
+        <label>筛选预设</label>
         <div class="cotw-preset-row">
           <select id="cotw-preset" data-preset-select data-focus-key="preset" ${disabled || !currentState.presets.length ? "disabled" : ""}>${presetOptions}</select>
-          <button id="cotw-preset-save" class="cotw-secondary" data-action="save-preset" ${disabled}>保存</button>
-          <button id="cotw-preset-delete" class="cotw-secondary" data-action="delete-preset" ${disabled || !currentState.presetSelection ? "disabled" : ""}>删除</button>
+          ${Btn({ id: "cotw-preset-save", action: "save-preset", label: "保存", disabled: currentState.busy })}
+          ${Btn({ id: "cotw-preset-delete", action: "delete-preset", label: "删除", disabled: currentState.busy || !currentState.presetSelection })}
         </div>
-        <div class="cotw-range">
-          <div><label>最小分数</label><input id="cotw-min" data-filter="scoreMin" data-focus-key="score-min" type="text" inputmode="decimal" autocomplete="off" placeholder="不限" value="${escapeHtml(currentState.filters.scoreMin)}" ${disabled}></div>
-          <div><label>最大分数</label><input id="cotw-max" data-filter="scoreMax" data-focus-key="score-max" type="text" inputmode="decimal" autocomplete="off" placeholder="不限" value="${escapeHtml(currentState.filters.scoreMax)}" ${disabled}></div>
-        </div>
-        <div class="cotw-range">
-          <div><label>最小体重</label><input id="cotw-weight-min" data-filter="weightMin" data-focus-key="weight-min" type="text" inputmode="decimal" autocomplete="off" placeholder="不限" value="${escapeHtml(currentState.filters.weightMin)}" ${disabled}></div>
-          <div><label>最大体重</label><input id="cotw-weight-max" data-filter="weightMax" data-focus-key="weight-max" type="text" inputmode="decimal" autocomplete="off" placeholder="不限" value="${escapeHtml(currentState.filters.weightMax)}" ${disabled}></div>
-        </div>
-        <label>性别</label>
-        <div class="cotw-genders">
-          <label><input id="cotw-gender-male" data-gender="male" type="checkbox" ${currentState.filters.male ? "checked" : ""} ${disabled}> 公 ♂</label>
-          <label><input id="cotw-gender-female" data-gender="female" type="checkbox" ${currentState.filters.female ? "checked" : ""} ${disabled}> 母 ♀</label>
-        </div>
-        <button id="cotw-apply" data-action="apply-filter" ${disabled || !currentState.selectedSpecies ? "disabled" : ""}>筛选并加入列表</button>
-        <button id="cotw-clear" class="cotw-secondary" data-action="clear-all" ${disabled}>清空列表</button>
+        ${SectionHead({ title: "筛选代码", buttonLabel: "恢复模板", action: "reset-template", disabled: currentState.busy })}
+        <textarea id="cotw-filter-code" data-filter-code data-focus-key="filter-code" rows="11" spellcheck="false" ${codeBoxStyle} ${disabled}>${escapeHtml(currentState.filterCode)}</textarea>
+        ${Btn({ id: "cotw-apply", action: "apply-filter", label: "筛选并加入列表", variant: "primary", block: true, disabled: currentState.busy })}
+        ${Btn({ id: "cotw-clear", action: "clear-all", label: "清空列表", block: true, disabled: currentState.busy })}
         <div id="cotw-status">${escapeHtml(currentState.statusText)}</div>
         ${AreaDetailsView(currentState)}
-        ${dialog}
+        <div id="cotw-preset-dialog" class="cotw-preset-dialog" ${currentState.presetDialogOpen ? "" : "hidden"}>
+          <div class="cotw-dialog-card">
+            <div class="cotw-dialog-title">保存筛选预设</div>
+            <input id="cotw-preset-name" data-preset-name data-focus-key="preset-name" type="text" maxlength="20" placeholder="预设名称" value="${escapeHtml(currentState.presetName)}">
+            <div id="cotw-preset-error" class="cotw-dialog-error">${escapeHtml(currentState.presetError)}</div>
+            <div class="cotw-dialog-actions">
+              ${Btn({ id: "cotw-preset-cancel", action: "cancel-preset", label: "取消" })}
+              ${Btn({ id: "cotw-preset-confirm", action: "confirm-preset", label: "保存", variant: "primary" })}
+            </div>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -1915,7 +1932,8 @@
     const activeElement = document.activeElement;
     const focusId = panel.contains(activeElement) ? activeElement.id : "";
     const selection =
-      activeElement instanceof HTMLInputElement &&
+      (activeElement instanceof HTMLInputElement ||
+        activeElement instanceof HTMLTextAreaElement) &&
       typeof activeElement.selectionStart === "number"
         ? [activeElement.selectionStart, activeElement.selectionEnd]
         : null;
@@ -1927,7 +1945,15 @@
     );
 
     panel.classList.toggle("collapsed", state.collapsed);
+    // 重绘前先收割代码框当前的原生拉伸尺寸：观察器回调是异步的，
+    // 点击刷新同步触发的重绘会拆掉 DOM 并断开观察，未送达的尺寸会丢。
+    const liveCodeBox = panel.querySelector("#cotw-filter-code");
+    if (liveCodeBox?.offsetWidth > 0 && liveCodeBox.offsetHeight > 0) {
+      filterBodyWidth = Math.max(280, Math.round(liveCodeBox.offsetWidth) + 24);
+      filterCodeHeight = Math.max(212, Math.round(liveCodeBox.offsetHeight));
+    }
     panel.innerHTML = AppView(state);
+    observeCodeBox(panel.querySelector("#cotw-filter-code"));
 
     let nextFocus = null;
     for (const element of panel.querySelectorAll("[id], [data-scroll-key]")) {
@@ -1940,7 +1966,11 @@
     }
 
     nextFocus?.focus({ preventScroll: true });
-    if (selection && nextFocus instanceof HTMLInputElement) {
+    if (
+      selection &&
+      (nextFocus instanceof HTMLInputElement ||
+        nextFocus instanceof HTMLTextAreaElement)
+    ) {
       try {
         nextFocus.setSelectionRange(...selection);
       } catch {
@@ -1970,19 +2000,12 @@
         collapsed: false,
         presets: [],
         presetSelection: "",
-        presetDialogOpen: false,
         presetName: "",
+        presetDialogOpen: false,
         presetError: "",
-        filters: {
-          scoreMin: "",
-          scoreMax: "",
-          weightMin: "",
-          weightMax: "",
-          male: true,
-          female: true,
-        },
-        speciesOptions: [],
-        selectedSpecies: "",
+        filterCode: DEFAULT_FILTER_CODE,
+        speciesList: [],
+        speciesCollapsed: true,
         selectedRows: [],
         areaEntries: [],
         areaEmptyText: "",
