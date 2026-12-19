@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         DECA COTW 地图 · 种群分数筛选
 // @namespace    cotw-kedior
-// @version      3.0.0
+// @version      3.1.0
+// @updateURL    https://raw.githubusercontent.com/kedior/DECA-COTW-Map-Enhance/main/cotw-population-filter.user.js
+// @downloadURL  https://raw.githubusercontent.com/kedior/DECA-COTW-Map-Enhance/main/cotw-population-filter.user.js
 // @description  通过自定义 JS 筛选函数选择动物个体，支持已选个体列表、代码预设与手动刷新存档
 // @match        https://mathartbang.com/deca/hp/map.html*
 // @grant        none
@@ -405,14 +407,7 @@
             border: 1px solid #555; border-radius: 4px; background: #fff; color: #222;
             font-size: 13px;
         }
-        #cotw-filter-body textarea {
-            width: 100%; box-sizing: border-box; padding: 6px 8px;
-            border: 1px solid #555; border-radius: 4px;
-            background: #101417; color: #d6e2ec;
-            font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
-            resize: both; min-width: 256px; min-height: 212px;
-        }
-        #cotw-filter-body textarea:disabled { opacity: 0.5; }
+
         /* 统一按钮：Btn 组件输出，颜色由 primary/secondary 定，尺寸由 block/small/inline 定 */
         #cotw-filter-panel .cotw-btn {
             border: 0; border-radius: 4px; color: #fff; font-size: 13px; cursor: pointer;
@@ -421,6 +416,7 @@
         #cotw-filter-panel .cotw-btn:disabled { opacity: 0.5; cursor: default; filter: none; }
         .cotw-btn-primary { background: #2f8f3e; }
         .cotw-btn-secondary { background: #555f66; }
+        .cotw-btn-danger { background: #b33a3a; }
         .cotw-btn-inline { width: auto; margin-top: 0; padding: 7px 10px; font-size: 12px; }
         .cotw-btn-small { width: auto; margin-top: 0; padding: 4px 8px; font-size: 12px; }
         .cotw-btn-block { width: 100%; margin-top: 12px; padding: 7px 0; }
@@ -450,19 +446,33 @@
         .cotw-species-count { flex: none; color: #9aa7b1; }
         .cotw-species-empty { padding: 6px 8px; color: #888; font-size: 12px; }
         .cotw-preset-dialog {
-            position: absolute; inset: 0; z-index: 10; box-sizing: border-box;
+            position: fixed; inset: 0; z-index: 10002; box-sizing: border-box;
             display: flex; align-items: center; justify-content: center; padding: 12px;
-            background: rgba(0, 0, 0, 0.6); border-radius: 8px; user-select: text;
+            background: rgba(0, 0, 0, 0.6); user-select: text;
         }
         .cotw-preset-dialog[hidden] { display: none; }
         .cotw-dialog-card {
-            width: 100%; padding: 10px; border: 1px solid #556; border-radius: 6px;
+            width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+            overflow-y: auto; padding: 12px; border: 1px solid #556; border-radius: 6px;
             background: #1b2026;
         }
+        #cotw-preset-code {
+            width: 100%; height: 300px; min-height: 300px; box-sizing: border-box;
+            margin-top: 8px; padding: 6px 8px; border: 1px solid #555; border-radius: 4px;
+            background: #101417; color: #d6e2ec;
+            font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical;
+        }
+        #cotw-filter-body .cotw-toggle-row {
+            display: flex; align-items: center; gap: 6px; margin-top: 10px;
+            font-size: 13px; color: #eee; cursor: pointer;
+        }
+        #cotw-filter-body .cotw-toggle-row input { width: auto; margin: 0; flex: none; }
         .cotw-dialog-title { margin-bottom: 6px; font-weight: 600; }
         .cotw-dialog-error { min-height: 1.2em; margin-top: 4px; font-size: 12px; color: #ff8f8f; }
         .cotw-dialog-actions { display: flex; gap: 8px; margin-top: 2px; }
         .cotw-dialog-actions .cotw-btn { flex: 1; margin-top: 0; padding: 7px 0; }
+        .cotw-delete-card { width: min(360px, calc(100vw - 32px)); }
+        .cotw-dialog-text { margin: 0 0 10px; color: #ccc; font-size: 13px; }
         #cotw-status { margin-top: 8px; font-size: 12px; color: #9fd3a4; word-break: break-all; }
         #cotw-status:empty { display: none; }
         #cotw-area-info { margin-top: 10px; padding-top: 8px; border-top: 1px solid #566; }
@@ -507,10 +517,10 @@
   let drag = null;
 
   // —— 筛选代码 ——
-  // 代码框里定义 function filter(individuals, context)，逐兽群调用；
+  // 预设代码里定义 function filter(individuals, context)，逐兽群调用；
   // 返回的个体按 index 认领后加入已选列表。
 
-  // 代码框初始内容：类型与结构定义都写在注释里，照着改条件即可。
+  // 新建预设时弹窗里的默认代码：类型与结构定义都写在注释里，照着改条件即可。
   const DEFAULT_FILTER_CODE = `/**
  * 筛选函数：每群调用一次，返回的个体将被加入已选列表。
  *
@@ -545,7 +555,7 @@ function filter(individuals, context) {
     return error;
   }
 
-  // 把代码框文本编译成函数；代码里必须定义名为 filter 的函数。
+  // 把预设代码文本编译成函数；代码里必须定义名为 filter 的函数。
   function compileFilter(code) {
     let factory;
     try {
@@ -590,16 +600,13 @@ function filter(individuals, context) {
   // 校验返回值：必须返回数组；元素按 index 认领并去重，无效项计数忽略。
   function pickReturnedIndividuals(group, result) {
     if (!Array.isArray(result)) {
-      throw userError(
-        `filter 必须返回数组（物种：${group.name ?? "未知"}）`,
-      );
+      throw userError(`filter 必须返回数组（物种：${group.name ?? "未知"}）`);
     }
     const seen = new Set();
     const picked = [];
     let invalid = 0;
     for (const item of result) {
-      const index =
-        item && typeof item === "object" ? item.index : undefined;
+      const index = item && typeof item === "object" ? item.index : undefined;
       if (
         !Number.isInteger(index) ||
         index < 0 ||
@@ -615,35 +622,15 @@ function filter(individuals, context) {
     return { picked, invalid };
   }
 
-  // 代码框拉伸时右栏跟随变宽，尺寸跨重绘保持。
-  // 代码框最小 256×212，加上右栏左右内边距 24，最小栏宽为 280。
-  let filterBodyWidth = 280;
-  let filterCodeHeight = 0;
-  let observedCodeBox = null;
-  const codeBoxObserver = new ResizeObserver((entries) => {
-    const box = entries[0].target;
-    const body = box.closest("#cotw-filter-body");
-    if (!body || !box.offsetWidth || !box.offsetHeight) return;
-    const nextWidth = Math.max(280, Math.round(box.offsetWidth) + 24);
-    if (nextWidth !== filterBodyWidth) {
-      filterBodyWidth = nextWidth;
-      body.style.width = `${nextWidth}px`;
-    }
-    filterCodeHeight = Math.max(212, Math.round(box.offsetHeight));
-  });
-
-  function observeCodeBox(box) {
-    if (!box || box === observedCodeBox) return;
-    codeBoxObserver.disconnect();
-    observedCodeBox = box;
-    codeBoxObserver.observe(box);
-  }
+  // 主面板不再常驻代码框，右栏宽度固定；代码只在预设弹窗里编辑。
 
   // —— 筛选预设 ——
   // 只存名称和代码；旧格式预设没有 code 字段，加载时自然丢弃。
-  // 套用预设只替换代码框内容，不触发勾选。
+  // 选中预设不自动执行，点「筛选并加入列表」时才运行它。
 
   const PRESET_STORAGE_KEY = "cotw-filter-presets";
+  // 下拉框第一项「新建预设」的哨兵值：选中它不算选中任何预设，只负责开弹窗。
+  const NEW_PRESET_VALUE = "__new_preset__";
 
   function normalizePreset(raw) {
     if (!raw || typeof raw !== "object") return null;
@@ -653,10 +640,28 @@ function filter(individuals, context) {
     return { name, code };
   }
 
+  // localStorage 读写统一兜底：读不到或写不进只警告，调用方按空值继续。
+  function readStorage(key, warning) {
+    try {
+      return localStorage.getItem(key);
+    } catch (error) {
+      logWarn(warning, error);
+      return null;
+    }
+  }
+
+  function writeStorage(key, value, warning) {
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      logWarn(warning, error);
+    }
+  }
+
   function loadPresets() {
     try {
       const parsed = JSON.parse(
-        localStorage.getItem(PRESET_STORAGE_KEY) ?? "[]",
+        readStorage(PRESET_STORAGE_KEY, "无法读取保存的筛选条件") ?? "[]",
       );
       if (!Array.isArray(parsed)) return [];
       return parsed.map(normalizePreset).filter(Boolean);
@@ -667,19 +672,53 @@ function filter(individuals, context) {
   }
 
   function persistPresets() {
-    try {
-      localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(state.presets));
-    } catch (error) {
-      logWarn("无法保存筛选条件", error);
-    }
+    writeStorage(
+      PRESET_STORAGE_KEY,
+      JSON.stringify(state.presets),
+      "无法保存筛选条件",
+    );
   }
 
-  // 只替换代码框内容，不触碰已选列表；视图由 Store 自动更新。
-  function applyPreset(preset) {
-    store.batch((nextState) => {
-      nextState.filterCode = preset.code;
-      nextState.presetSelection = preset.name;
-    });
+  // —— 狩猎压力图持续显示 ——
+  // 原生 Hunting Pressure Map 每次重建种群树都会回到未勾选，
+  // 这里记住用户选择，树重建后按选择重新点上原生复选框（走它自己的 click）。
+  const PRESSURE_SETTING_KEY = "cotw-show-hunting-pressure";
+
+  function loadPressureSetting() {
+    return readStorage(PRESSURE_SETTING_KEY, "无法读取压力图设置") === "1";
+  }
+
+  function persistPressureSetting() {
+    writeStorage(
+      PRESSURE_SETTING_KEY,
+      state.showHuntingPressure ? "1" : "0",
+      "无法保存压力图设置",
+    );
+  }
+
+  function huntingPressureCheckbox() {
+    return document.querySelector(
+      '#pop_nav input.nav-visible[data-hunting-pressure-map="1"]',
+    );
+  }
+
+  // setChecked 走原生 click，热力图图层跟着原生逻辑开关。
+  function syncHuntingPressureMap() {
+    const cb = huntingPressureCheckbox();
+    if (cb) setChecked(cb, state.showHuntingPressure);
+  }
+
+  function setHuntingPressureVisible(visible) {
+    state.showHuntingPressure = visible;
+    persistPressureSetting();
+    syncHuntingPressureMap();
+  }
+
+  function selectedPreset() {
+    return (
+      state.presets.find((preset) => preset.name === state.presetSelection) ??
+      null
+    );
   }
 
   function refreshPresetOptions(selectName = null) {
@@ -691,10 +730,15 @@ function filter(individuals, context) {
       : "";
   }
 
-  function openPresetDialog() {
+  // 不传 edit 是新建：空白名称加模板代码；编辑则把当前选中预设填进弹窗。
+  function openPresetDialog(edit = false) {
     if (state.busy) return;
+    const preset = edit ? selectedPreset() : null;
+    if (edit && !preset) return;
     store.batch((nextState) => {
-      nextState.presetName = state.presetSelection;
+      nextState.presetEditingName = preset?.name ?? "";
+      nextState.presetName = preset?.name ?? "";
+      nextState.presetCode = preset?.code ?? DEFAULT_FILTER_CODE;
       nextState.presetError = "";
       nextState.presetDialogOpen = true;
     });
@@ -706,6 +750,7 @@ function filter(individuals, context) {
   function closePresetDialog() {
     store.batch((nextState) => {
       nextState.presetDialogOpen = false;
+      nextState.presetEditingName = "";
       nextState.presetError = "";
     });
   }
@@ -716,33 +761,54 @@ function filter(individuals, context) {
       state.presetError = "请输入预设名称";
       return;
     }
-    if (state.presets.some((preset) => preset.name === name)) {
+    const editingName = state.presetEditingName;
+    if (
+      state.presets.some(
+        (preset) => preset.name === name && preset.name !== editingName,
+      )
+    ) {
       state.presetError = "已存在同名预设，请换一个名字";
       return;
     }
-    if (!state.filterCode.trim()) {
+    if (!state.presetCode.trim()) {
       state.presetError = "筛选代码不能为空";
       return;
     }
 
     store.batch((nextState) => {
-      nextState.presets = [
-        ...state.presets,
-        { name, code: state.filterCode },
-      ];
+      nextState.presets = editingName
+        ? nextState.presets.map((preset) =>
+            preset.name === editingName
+              ? { name, code: state.presetCode }
+              : preset,
+          )
+        : [...nextState.presets, { name, code: state.presetCode }];
       nextState.presetSelection = name;
       nextState.presetDialogOpen = false;
+      nextState.presetEditingName = "";
       nextState.presetError = "";
+      nextState.statusText = `已保存预设「${name}」`;
     });
     persistPresets();
   }
 
+  function requestDeletePreset() {
+    if (state.busy || !state.presetSelection) return;
+    state.presetDeleteConfirmOpen = true;
+  }
+
+  function closeDeletePresetDialog() {
+    state.presetDeleteConfirmOpen = false;
+  }
+
   function deleteSelectedPreset() {
+    state.presetDeleteConfirmOpen = false;
     const name = state.presetSelection;
     if (!name) return;
     state.presets = state.presets.filter((preset) => preset.name !== name);
     persistPresets();
     refreshPresetOptions("");
+    state.statusText = `已删除预设「${name}」`;
   }
 
   // —— 地图点击区域的个体信息 ——
@@ -858,14 +924,16 @@ function filter(individuals, context) {
       .map(escapeHtml)
       .join(" · ");
 
+    const header = `
+        <div class="cotw-area-group">
+          <div class="cotw-area-name">${escapeHtml(name)} · 群 ${escapeHtml(entry.groupIndex)}</div>
+          <div class="cotw-area-meta">${metadata}</div>`;
+
     if (!entry.individuals.length) {
       const fallback = Number.isFinite(entry.maxScore)
         ? ` · 地图最高分 ${entry.maxScore.toFixed(1)}`
         : "";
-      return `
-        <div class="cotw-area-group">
-          <div class="cotw-area-name">${escapeHtml(name)} · 群 ${escapeHtml(entry.groupIndex)}</div>
-          <div class="cotw-area-meta">${metadata}</div>
+      return `${header}
           <div class="cotw-area-meta">个体数据不可用${fallback}</div>
         </div>
       `;
@@ -878,10 +946,7 @@ function filter(individuals, context) {
       })
       .join("");
 
-    return `
-      <div class="cotw-area-group">
-        <div class="cotw-area-name">${escapeHtml(name)} · 群 ${escapeHtml(entry.groupIndex)}</div>
-        <div class="cotw-area-meta">${metadata}</div>
+    return `${header}
         <div class="cotw-area-meta">个体（${entry.individuals.length} 只）</div>
         <div class="cotw-area-scores">${individuals}</div>
       </div>
@@ -1072,17 +1137,10 @@ function filter(individuals, context) {
   // 但会把列表里已有的该群个体重新勾上；手动取消则把该群的行取消勾选
   function syncRowsFromGroup(cb) {
     const rows = selectedRows.filter((row) => row.cb === cb);
-    if (cb.checked) {
-      if (!rows.some((row) => !row.checked)) return;
-      rows.forEach((row) => {
-        row.checked = true;
-      });
-    } else {
-      if (!rows.some((row) => row.checked)) return;
-      rows.forEach((row) => {
-        row.checked = false;
-      });
-    }
+    if (rows.every((row) => row.checked === cb.checked)) return;
+    rows.forEach((row) => {
+      row.checked = cb.checked;
+    });
     renderSelectedList();
   }
 
@@ -1090,6 +1148,12 @@ function filter(individuals, context) {
     if (suppressTreeSync) return;
     const cb = event.target;
     if (!cb?.matches?.("input.nav-visible")) return;
+    if (cb.dataset.huntingPressureMap) {
+      // 在原生树里手动开关压力图时同步面板选项，别下次刷新又被拉回去。
+      if (state.showHuntingPressure !== cb.checked)
+        setHuntingPressureVisible(cb.checked);
+      return;
+    }
     syncRowsFromGroup(cb);
   }
 
@@ -1205,9 +1269,14 @@ function filter(individuals, context) {
 
   async function applyFilter() {
     if (state.busy) return;
+    const preset = selectedPreset();
+    if (!preset) {
+      state.statusText = "请先选择预设，或选「新建预设」保存一份";
+      return;
+    }
     let runFilter;
     try {
-      runFilter = compileFilter(state.filterCode);
+      runFilter = compileFilter(preset.code);
     } catch (error) {
       reportProblem("筛选代码无法运行", error, "编译筛选代码失败");
       return;
@@ -1283,7 +1352,9 @@ function filter(individuals, context) {
     if (state.busy) return;
     withTreeSyncSuppressed(() =>
       document
-        .querySelectorAll("#pop_nav input.nav-visible")
+        .querySelectorAll(
+          "#pop_nav input.nav-visible:not([data-hunting-pressure-map])",
+        )
         .forEach((cb) => setChecked(cb, false)),
     );
     selectedRows = [];
@@ -1535,16 +1606,12 @@ function filter(individuals, context) {
     "toggle-species": () => {
       state.speciesCollapsed = !state.speciesCollapsed;
     },
-    "save-preset": openPresetDialog,
-    "delete-preset": deleteSelectedPreset,
+    "edit-preset": () => openPresetDialog(true),
+    "delete-preset": requestDeletePreset,
+    "confirm-delete-preset": deleteSelectedPreset,
+    "cancel-delete-preset": closeDeletePresetDialog,
     "cancel-preset": closePresetDialog,
     "confirm-preset": confirmPresetSave,
-    "reset-template": () => {
-      store.batch((nextState) => {
-        nextState.filterCode = DEFAULT_FILTER_CODE;
-        nextState.presetSelection = "";
-      });
-    },
     "select-all": () => setAllRowsChecked(true),
     "select-none": () => setAllRowsChecked(false),
     "sort-score": () => setSortKey("score"),
@@ -1557,29 +1624,38 @@ function filter(individuals, context) {
     actions[actionElement.dataset.action]?.(actionElement, event);
   }
 
+  // 弹窗文本框静默同步的字段表：选择器 -> Store 字段名。
+  const TEXT_FIELD_BY_SELECTOR = {
+    "[data-preset-code]": "presetCode",
+    "[data-preset-name]": "presetName",
+  };
+
   function handlePanelInput(event) {
     const input = event.target;
-    // 代码静默同步：输入时不重绘，避免打断光标与输入法。
-    if (input.matches?.("[data-filter-code]")) {
-      store.silent((nextState) => {
-        nextState.filterCode = input.value;
-        nextState.presetSelection = "";
-      });
-      const presetSelect = panel.querySelector("#cotw-preset");
-      if (presetSelect) presetSelect.value = "";
-    } else if (input.matches?.("[data-preset-name]")) {
-      store.silent((nextState) => {
-        nextState.presetName = input.value;
-      });
-    }
+    // 代码与名称都静默同步：输入时不重绘，避免打断光标与输入法。
+    const selector = Object.keys(TEXT_FIELD_BY_SELECTOR).find((item) =>
+      input.matches?.(item),
+    );
+    if (!selector) return;
+    const field = TEXT_FIELD_BY_SELECTOR[selector];
+    store.silent((nextState) => {
+      nextState[field] = input.value;
+    });
   }
 
   function handlePanelChange(event) {
     const control = event.target;
     if (control.matches?.("[data-preset-select]")) {
-      const preset = state.presets.find((item) => item.name === control.value);
-      if (preset) applyPreset(preset);
-      else state.presetSelection = "";
+      if (control.value === NEW_PRESET_VALUE) {
+        openPresetDialog(false);
+      } else if (state.presets.some((item) => item.name === control.value)) {
+        state.presetSelection = control.value;
+      }
+      return;
+    }
+
+    if (control.matches?.("[data-pressure-toggle]")) {
+      setHuntingPressureVisible(control.checked);
       return;
     }
 
@@ -1590,14 +1666,23 @@ function filter(individuals, context) {
   }
 
   function handlePanelKeydown(event) {
-    if (!event.target.matches?.("[data-preset-name]")) return;
-    if (event.isComposing || event.keyCode === 229) return;
+    const inPresetName = event.target.matches?.("[data-preset-name]");
+    const inPresetCode = event.target.matches?.("[data-preset-code]");
+    const composing = event.isComposing || event.keyCode === 229;
+    if (event.key === "Escape") {
+      if (state.presetDeleteConfirmOpen) {
+        event.preventDefault();
+        closeDeletePresetDialog();
+      } else if (inPresetCode || (inPresetName && !composing)) {
+        event.preventDefault();
+        closePresetDialog();
+      }
+      return;
+    }
+    if (!inPresetName || composing) return;
     if (event.key === "Enter") {
       event.preventDefault();
       confirmPresetSave();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      closePresetDialog();
     }
   }
 
@@ -1697,6 +1782,8 @@ function filter(individuals, context) {
         ),
       );
       const signatures = inputs.map(groupInputSignature);
+      // 树可能没变但地图刚重建（如切保护区），压力图也要按面板选项补上。
+      syncHuntingPressureMap();
       if (isSameTreeAsProcessed(root, inputs, signatures)) return;
       processedTree = { root, version: individualsVersion, inputs, signatures };
 
@@ -1764,7 +1851,11 @@ function filter(individuals, context) {
   }) {
     const classes = [
       "cotw-btn",
-      variant === "primary" ? "cotw-btn-primary" : "cotw-btn-secondary",
+      variant === "primary"
+        ? "cotw-btn-primary"
+        : variant === "danger"
+          ? "cotw-btn-danger"
+          : "cotw-btn-secondary",
       block
         ? "cotw-btn-block"
         : size === "small"
@@ -1774,7 +1865,12 @@ function filter(individuals, context) {
     return `<button type="button"${id ? ` id="${id}"` : ""} class="${classes}"${action ? ` data-action="${action}"` : ""}${disabled ? " disabled" : ""}>${label}</button>`;
   }
 
-  // 带右侧小按钮的分区标题行（可用物种、筛选代码共用）。
+  // 弹窗外壳：固定遮罩 + 卡片，编辑与删除确认两个弹窗共用，body 是卡片内容。
+  function Dialog({ id, open, cardClass = "", body }) {
+    return `<div${id ? ` id="${id}"` : ""} class="cotw-preset-dialog" ${open ? "" : "hidden"}><div class="cotw-dialog-card${cardClass ? ` ${cardClass}` : ""}">${body}</div></div>`;
+  }
+
+  // 带右侧小按钮的分区标题行。
   function SectionHead({ title, buttonLabel, action, disabled = false }) {
     return `<div class="cotw-section-head"><span>${title}</span>${
       buttonLabel
@@ -1848,8 +1944,11 @@ function filter(individuals, context) {
 
   function FilterControlsView(currentState) {
     const disabled = currentState.busy ? "disabled" : "";
+    // 隐藏占位项：没选预设时它当前选中。否则显示值已经是「新建预设」，
+    // 再点一次同值选项不会触发 change，弹窗反而弹不出来。
     const presetOptions = [
-      `<option value="">${currentState.presets.length ? "选择已保存的代码预设" : "暂无保存的代码预设"}</option>`,
+      `<option value="" hidden ${currentState.presetSelection ? "" : "selected"}>选择预设</option>`,
+      `<option value="${NEW_PRESET_VALUE}">新建预设</option>`,
       ...currentState.presets.map(
         (preset) =>
           `<option value="${escapeHtml(preset.name)}" ${preset.name === currentState.presetSelection ? "selected" : ""}>${escapeHtml(preset.name)}</option>`,
@@ -1857,7 +1956,13 @@ function filter(individuals, context) {
     ].join("");
     const saveControls = currentState.saveFileName
       ? `<div id="cotw-selected-save-actions">${Btn({ id: "cotw-reselect-save", action: "choose-save", label: "重新选择存档", disabled: currentState.busy })}${Btn({ id: "cotw-refresh-save", action: "refresh-save", label: "刷新存档", variant: "primary", disabled: currentState.busy })}</div>`
-      : Btn({ id: "cotw-select-save", action: "choose-save", label: "选择存档文件", block: true, disabled: currentState.busy });
+      : Btn({
+          id: "cotw-select-save",
+          action: "choose-save",
+          label: "选择存档文件",
+          block: true,
+          disabled: currentState.busy,
+        });
     const speciesRows = (currentState.speciesList ?? [])
       .map(
         (entry) => `
@@ -1867,37 +1972,50 @@ function filter(individuals, context) {
           </div>`,
       )
       .join("");
-    const codeBoxStyle = filterCodeHeight
-      ? `style="height:${filterCodeHeight}px"`
-      : "";
     return `
-      <div id="cotw-filter-body" style="width:${filterBodyWidth}px" data-scroll-key="filter-body">
+      <div id="cotw-filter-body" data-scroll-key="filter-body">
         ${saveControls}
+        <label class="cotw-toggle-row" title="刷新存档后自动重新勾选原地图的 Hunting Pressure Map">
+          <input type="checkbox" data-pressure-toggle ${currentState.showHuntingPressure ? "checked" : ""}>
+          <span>持续显示狩猎压力图</span>
+        </label>
         ${SectionHead({ title: "可用物种", buttonLabel: currentState.speciesCollapsed ? "展开" : "收起", action: "toggle-species", disabled: currentState.busy })}
         ${currentState.speciesCollapsed ? "" : `<div class="cotw-species-list">${speciesRows || `<div class="cotw-species-empty">暂无数据</div>`}</div>`}
         <label>筛选预设</label>
         <div class="cotw-preset-row">
-          <select id="cotw-preset" data-preset-select data-focus-key="preset" ${disabled || !currentState.presets.length ? "disabled" : ""}>${presetOptions}</select>
-          ${Btn({ id: "cotw-preset-save", action: "save-preset", label: "保存", disabled: currentState.busy })}
+          <select id="cotw-preset" data-preset-select ${disabled}>${presetOptions}</select>
+          ${Btn({ id: "cotw-preset-edit", action: "edit-preset", label: "编辑", disabled: currentState.busy || !currentState.presetSelection })}
           ${Btn({ id: "cotw-preset-delete", action: "delete-preset", label: "删除", disabled: currentState.busy || !currentState.presetSelection })}
         </div>
-        ${SectionHead({ title: "筛选代码", buttonLabel: "恢复模板", action: "reset-template", disabled: currentState.busy })}
-        <textarea id="cotw-filter-code" data-filter-code data-focus-key="filter-code" rows="11" spellcheck="false" ${codeBoxStyle} ${disabled}>${escapeHtml(currentState.filterCode)}</textarea>
-        ${Btn({ id: "cotw-apply", action: "apply-filter", label: "筛选并加入列表", variant: "primary", block: true, disabled: currentState.busy })}
+        ${Btn({ id: "cotw-apply", action: "apply-filter", label: "筛选并加入列表", variant: "primary", block: true, disabled: currentState.busy || !currentState.presetSelection })}
         ${Btn({ id: "cotw-clear", action: "clear-all", label: "清空列表", block: true, disabled: currentState.busy })}
         <div id="cotw-status">${escapeHtml(currentState.statusText)}</div>
         ${AreaDetailsView(currentState)}
-        <div id="cotw-preset-dialog" class="cotw-preset-dialog" ${currentState.presetDialogOpen ? "" : "hidden"}>
-          <div class="cotw-dialog-card">
-            <div class="cotw-dialog-title">保存筛选预设</div>
-            <input id="cotw-preset-name" data-preset-name data-focus-key="preset-name" type="text" maxlength="20" placeholder="预设名称" value="${escapeHtml(currentState.presetName)}">
+        ${Dialog({
+          id: "cotw-preset-dialog",
+          open: currentState.presetDialogOpen,
+          body: `
+            <div class="cotw-dialog-title">${currentState.presetEditingName ? "编辑筛选预设" : "新建筛选预设"}</div>
+            <input id="cotw-preset-name" data-preset-name type="text" maxlength="20" placeholder="预设名称" value="${escapeHtml(currentState.presetName)}">
+            <textarea id="cotw-preset-code" data-preset-code rows="14" spellcheck="false">${escapeHtml(currentState.presetCode)}</textarea>
             <div id="cotw-preset-error" class="cotw-dialog-error">${escapeHtml(currentState.presetError)}</div>
             <div class="cotw-dialog-actions">
               ${Btn({ id: "cotw-preset-cancel", action: "cancel-preset", label: "取消" })}
               ${Btn({ id: "cotw-preset-confirm", action: "confirm-preset", label: "保存", variant: "primary" })}
-            </div>
-          </div>
-        </div>
+            </div>`,
+        })}
+        ${Dialog({
+          id: "cotw-preset-delete-dialog",
+          open: currentState.presetDeleteConfirmOpen,
+          cardClass: "cotw-delete-card",
+          body: `
+            <div class="cotw-dialog-title">删除预设</div>
+            <p class="cotw-dialog-text">确定删除预设「${escapeHtml(currentState.presetSelection)}」吗？删除后无法恢复。</p>
+            <div class="cotw-dialog-actions">
+              ${Btn({ id: "cotw-preset-delete-cancel", action: "cancel-delete-preset", label: "取消" })}
+              ${Btn({ id: "cotw-preset-delete-confirm", action: "confirm-delete-preset", label: "删除", variant: "danger" })}
+            </div>`,
+        })}
       </div>
     `;
   }
@@ -1945,15 +2063,7 @@ function filter(individuals, context) {
     );
 
     panel.classList.toggle("collapsed", state.collapsed);
-    // 重绘前先收割代码框当前的原生拉伸尺寸：观察器回调是异步的，
-    // 点击刷新同步触发的重绘会拆掉 DOM 并断开观察，未送达的尺寸会丢。
-    const liveCodeBox = panel.querySelector("#cotw-filter-code");
-    if (liveCodeBox?.offsetWidth > 0 && liveCodeBox.offsetHeight > 0) {
-      filterBodyWidth = Math.max(280, Math.round(liveCodeBox.offsetWidth) + 24);
-      filterCodeHeight = Math.max(212, Math.round(liveCodeBox.offsetHeight));
-    }
     panel.innerHTML = AppView(state);
-    observeCodeBox(panel.querySelector("#cotw-filter-code"));
 
     let nextFocus = null;
     for (const element of panel.querySelectorAll("[id], [data-scroll-key]")) {
@@ -2001,9 +2111,12 @@ function filter(individuals, context) {
         presets: [],
         presetSelection: "",
         presetName: "",
+        presetCode: DEFAULT_FILTER_CODE,
+        presetEditingName: "",
         presetDialogOpen: false,
         presetError: "",
-        filterCode: DEFAULT_FILTER_CODE,
+        presetDeleteConfirmOpen: false,
+        showHuntingPressure: loadPressureSetting(),
         speciesList: [],
         speciesCollapsed: true,
         selectedRows: [],
